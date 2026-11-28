@@ -9,7 +9,8 @@ const supabase = createClient(
 );
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
-const FROM_EMAIL = process.env.FROM_EMAIL || 'Hungarian With Moses <onboarding@resend.dev>';
+const FROM_EMAIL = process.env.FROM_EMAIL || 'Mózes from Hungarian With Moses <hello@hungarianwithmoses.com>';
+const REPLY_TO = 'info@hungariannaturalization.com';
 const SITE_URL = 'https://hungarianwithmoses.com';
 
 async function sendPaymentEmail(toEmail, plan, loginLink, isNewAccount) {
@@ -47,6 +48,7 @@ async function sendPaymentEmail(toEmail, plan, loginLink, isNewAccount) {
       body: JSON.stringify({
         from: FROM_EMAIL,
         to: toEmail,
+        reply_to: REPLY_TO,
         subject: "You're in — Learn Hungarian is unlocked!",
         html
       })

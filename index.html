@@ -1100,6 +1100,11 @@
 
 <!-- LANDING PAGE -->
 <div id="landing" class="hidden">
+  <div id="paid-banner" class="hidden" style="background:#1f3a17;color:#fff;padding:18px 20px;text-align:center;font-size:15px;line-height:1.5;">
+    <strong style="font-size:17px;">Payment received. Thank you!</strong><br>
+    Check your email (and your spam folder) for the link that opens your course.<br>
+    <span style="opacity:.85;">No email after 10 minutes? Tap <strong>Log in</strong>, then <strong>Forgot password?</strong>, and use the email you paid with.</span>
+  </div>
   <nav class="lp-nav">
     <div class="lp-logo"><img src="logo-white.png" alt="Hungarian With Moses" style="height:34px;width:auto;display:block;"></div>
     <div class="lp-nav-actions">
@@ -1247,6 +1252,27 @@
       <button id="auth-switch-btn">Sign up</button>
     </p>
     <p class="gate-switch"><button id="auth-back-btn">&larr; Back to home</button></p>
+  </div>
+</div>
+
+<!-- SET PASSWORD (arrived from an invite or reset link) -->
+<div id="setpw-gate" class="gate hidden">
+  <div class="gate-card">
+    <p class="gate-eyebrow">Welcome</p>
+    <h1 class="gate-title">Choose your password</h1>
+    <p class="gate-sub">You'll use it with your email to log in next time.</p>
+    <div id="setpw-error" class="gate-error hidden"></div>
+    <form id="setpw-form">
+      <div class="field">
+        <label>New password</label>
+        <input type="password" id="setpw-password" autocomplete="new-password" placeholder="At least 6 characters" required minlength="6">
+      </div>
+      <div class="field">
+        <label>Confirm password</label>
+        <input type="password" id="setpw-confirm" autocomplete="new-password" placeholder="••••••••" required minlength="6">
+      </div>
+      <button class="btn primary" id="setpw-submit" type="submit">Save and start learning</button>
+    </form>
   </div>
 </div>
 
@@ -1486,6 +1512,11 @@ const COURSE = [
 /* ============================================================
    SUPABASE CLIENT
    ============================================================ */
+// Read these before the Supabase client clears the link details from the address bar.
+const ARRIVAL_TYPE = new URLSearchParams(window.location.hash.slice(1)).get("type");
+const JUST_PAID = new URLSearchParams(window.location.search).get("paid") === "1";
+let needsPassword = ARRIVAL_TYPE === "invite" || ARRIVAL_TYPE === "recovery";
+
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 const flat = [];
@@ -1503,7 +1534,7 @@ let authView = "login"; // "login" | "signup" | "reset"
 const $ = (id) => document.getElementById(id);
 
 function showOnly(id) {
-  ["landing", "loading", "auth-gate", "paywall-gate", "app-wrap"].forEach(x => {
+  ["landing", "loading", "auth-gate", "setpw-gate", "paywall-gate", "app-wrap"].forEach(x => {
     $(x).classList.toggle("hidden", x !== id);
   });
 }
@@ -1515,6 +1546,7 @@ async function boot() {
 
   const { data: { session } } = await sb.auth.getSession();
   if (!session) {
+    if (JUST_PAID) $("paid-banner").classList.remove("hidden");
     showOnly("landing");
     return;
   }
@@ -1547,6 +1579,12 @@ document.querySelectorAll(".lp-plan-btn").forEach(btn => {
 });
 
 sb.auth.onAuthStateChange((event, session) => {
+  if (event === "PASSWORD_RECOVERY" && session) {
+    needsPassword = true;
+    currentUser = session.user;
+    checkAccessAndRoute();
+    return;
+  }
   if (event === "SIGNED_IN" && session) {
     currentUser = session.user;
     checkAccessAndRoute();
@@ -1557,6 +1595,10 @@ sb.auth.onAuthStateChange((event, session) => {
 });
 
 async function checkAccessAndRoute() {
+  if (needsPassword) {
+    showOnly("setpw-gate");
+    return;
+  }
   showOnly("loading");
   const emailEl = $("paywall-email");
   if (emailEl) emailEl.textContent = `Logged in as ${currentUser.email}`;
@@ -1693,6 +1735,29 @@ $("auth-form").addEventListener("submit", async (e) => {
     showError(err.message || "Something went wrong.");
   } finally {
     $("auth-submit").disabled = false;
+  }
+});
+
+$("setpw-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const pw = $("setpw-password").value;
+  const pw2 = $("setpw-confirm").value;
+  const errEl = $("setpw-error");
+  errEl.classList.add("hidden");
+  if (pw.length < 6) { errEl.textContent = "Please use at least 6 characters."; errEl.classList.remove("hidden"); return; }
+  if (pw !== pw2) { errEl.textContent = "Those passwords don't match. Please re-enter them."; errEl.classList.remove("hidden"); return; }
+  $("setpw-submit").disabled = true;
+  try {
+    const { error } = await sb.auth.updateUser({ password: pw });
+    if (error) throw error;
+    needsPassword = false;
+    history.replaceState(null, "", window.location.pathname);
+    await checkAccessAndRoute();
+  } catch (err) {
+    errEl.textContent = err.message || "Something went wrong. Please try again.";
+    errEl.classList.remove("hidden");
+  } finally {
+    $("setpw-submit").disabled = false;
   }
 });
 

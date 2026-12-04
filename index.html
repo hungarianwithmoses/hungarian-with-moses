@@ -1850,7 +1850,13 @@ async function loadSubscriptionStatus() {
         </div>`;
     } else if (data.plan === "monthly") {
       const subscribedSince = formatDate(data.started_at);
-      if (data.cancel_at_period_end) {
+      if (data.missing_subscription) {
+        contentEl.innerHTML = `
+          <div class="sub-status-box">
+            <p class="sub-status-plan">Monthly Subscription</p>
+            <p class="sub-status-detail">We couldn't find the details of your subscription. To cancel or ask about it, email <strong>hungarianwithmoses@gmail.com</strong> and we'll sort it out.</p>
+          </div>`;
+      } else if (data.cancel_at_period_end) {
         contentEl.innerHTML = `
           <div class="sub-status-box">
             <p class="sub-status-plan">Monthly Subscription — Cancelling</p>
@@ -1862,9 +1868,10 @@ async function loadSubscriptionStatus() {
           <div class="sub-status-box">
             <p class="sub-status-plan">Monthly Subscription</p>
             ${subscribedSince ? `<p class="sub-status-detail">Subscribed since ${subscribedSince}.</p>` : ''}
-            <p class="sub-status-detail">Renews on ${formatDate(data.current_period_end)}.</p>
+            ${data.current_period_end ? `<p class="sub-status-detail">Renews on ${formatDate(data.current_period_end)}.</p>` : ''}
           </div>
-          <button class="btn" id="cancel-sub-btn">Cancel subscription</button>`;
+          <button class="btn" id="cancel-sub-btn">Cancel subscription</button>
+          <p class="sub-status-detail" id="cancel-sub-msg" style="margin-top:10px" role="alert"></p>`;
         $("cancel-sub-btn").addEventListener("click", handleCancelSubscription);
       }
     } else {
@@ -1881,6 +1888,8 @@ async function loadSubscriptionStatus() {
 async function handleCancelSubscription() {
   const btn = $("cancel-sub-btn");
   if (!confirm("Cancel your monthly subscription? You'll keep access until the end of your current billing period.")) return;
+  const msgEl = $("cancel-sub-msg");
+  if (msgEl) msgEl.textContent = "";
   btn.disabled = true;
   btn.textContent = "Cancelling…";
   try {
@@ -1888,8 +1897,11 @@ async function handleCancelSubscription() {
     if (data.error) throw new Error(data.error);
     loadSubscriptionStatus();
   } catch (err) {
-    btn.textContent = "Something went wrong";
+    btn.textContent = "Cancel subscription";
     btn.disabled = false;
+    if (msgEl) msgEl.textContent = err.message && err.message !== "Failed to fetch"
+      ? err.message
+      : "Something went wrong. Please try again, or email hungarianwithmoses@gmail.com.";
   }
 }
 

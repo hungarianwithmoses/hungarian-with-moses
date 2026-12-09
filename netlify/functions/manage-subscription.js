@@ -26,28 +26,54 @@ function isCourseSub(sub) {
 
 // Find this person's monthly course subscription in Stripe.
 // 1) the id saved on their access record, 2) their saved Stripe customer, 3) their account email.
+// A saved Stripe id is only used if it looks exactly like a real one
+// (e.g. "sub_1ULorNCRmNRvcFJPePaNtN9A"). Copy-pasted ids with spaces, hidden
+// characters or "..." in them make Stripe reject the whole request, so those
+// are ignored and the subscription is looked up by email instead.
+const SUB_ID_RE = /^sub_[A-Za-z0-9]+$/;
+const CUS_ID_RE = /^cus_[A-Za-z0-9]+$/;
+function cleanId(value, re) {
+  if (typeof value !== 'string') return null;
+  const v = value.replace(/[\s\u0000-\u001F\u007F]/g, '');
+  return re.test(v) ? v : null;
+}
+
 async function findCourseSubscription(accessRow, user) {
-  if (accessRow.stripe_subscription_id) {
+  const savedSubId = cleanId(accessRow.stripe_subscription_id, SUB_ID_RE);
+  if (accessRow.stripe_subscription_id && !savedSubId) {
+    console.error('Ignoring malformed saved subscription id:', JSON.stringify(accessRow.stripe_subscription_id));
+  }
+  if (savedSubId) {
     try {
-      return await stripe.subscriptions.retrieve(accessRow.stripe_subscription_id);
+      const sub = await stripe.subscriptions.retrieve(savedSubId);
+      // Never touch anything that isn't the video course subscription.
+      if (isCourseSub(sub)) return sub;
+      console.error('Saved subscription is not a course subscription, searching instead:', savedSubId);
     } catch (err) {
-      if (err?.code !== 'resource_missing') throw err;
-      // The saved id no longer exists in Stripe: fall through and search again.
+      // Missing or unusable saved id: fall through and search by customer / email.
+      console.error('Could not load saved subscription', savedSubId, err?.code || err?.type, err?.message);
     }
   }
 
   const candidates = [];
   const seen = new Set();
   async function collect(customerId) {
-    if (seen.has(customerId)) return;
+    if (!customerId || seen.has(customerId)) return;
     seen.add(customerId);
-    const subs = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 20 });
+    let subs;
+    try {
+      subs = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 20 });
+    } catch (err) {
+      if (err?.code === 'resource_missing') return; // that customer doesn't exist (any more)
+      throw err;
+    }
     for (const sub of subs.data) {
       if (isCourseSub(sub)) candidates.push(sub);
     }
   }
 
-  if (accessRow.stripe_customer_id) await collect(accessRow.stripe_customer_id);
+  const savedCustomerId = cleanId(accessRow.stripe_customer_id, CUS_ID_RE);
+  if (savedCustomerId) await collect(savedCustomerId);
   if (!candidates.length && user.email) {
     const customers = await stripe.customers.list({ email: user.email, limit: 10 });
     for (const c of customers.data) await collect(c.id);

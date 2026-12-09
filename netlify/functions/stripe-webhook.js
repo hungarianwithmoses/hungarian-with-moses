@@ -96,6 +96,19 @@ exports.handler = async (event) => {
   try {
     if (stripeEvent.type === 'checkout.session.completed') {
       const session = stripeEvent.data.object;
+
+      // Only video course purchases unlock the course. Every other payment on this
+      // Stripe account (private lessons, mock interviews, consultations, books...)
+      // must be ignored here.
+      const COURSE_PAYMENT_LINKS = [
+        'plink_1TqC6LCRmNRvcFJPkVuoha3M', // video course, lifetime
+        'plink_1TqCA3CRmNRvcFJP5aSC2yk0'  // video course, monthly
+      ];
+      if (!COURSE_PAYMENT_LINKS.includes(session.payment_link)) {
+        console.log('Not a video course purchase, ignored:', session.id, session.payment_link);
+        return { statusCode: 200, body: 'Not a course purchase, ignored.' };
+      }
+
       const email = session.customer_details?.email || session.customer_email;
       let userId = session.client_reference_id;
       let loginLink = null;
